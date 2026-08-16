@@ -47,7 +47,7 @@ function loadCounts() {
 function clampCount(value) {
   const n = Number(value);
   if (!Number.isFinite(n)) return 0;
-  return Math.min(target, Math.max(0, Math.trunc(n)));
+  return Math.max(0, Math.trunc(n));
 }
 
 function saveCounts() {
@@ -56,10 +56,6 @@ function saveCounts() {
 
 function increment(number) {
   const before = counts[number];
-  if (before >= target) {
-    showToast('このカードは4枚そろっています');
-    return;
-  }
   counts[number] = before + 1;
   saveCounts();
   vibrate(8);
@@ -160,18 +156,19 @@ function updateCard(number) {
   const row = els.cardList.querySelector(`[data-number="${number}"]`);
   if (!row) return;
   const count = counts[number];
-  row.classList.toggle('complete', count === target);
+  row.classList.toggle('complete', count >= target);
   row.querySelector('.count-box strong').textContent = String(count);
   row.querySelector('.minus-button').disabled = count === 0;
-  row.querySelectorAll('.pip').forEach((pip, index) => pip.classList.toggle('on', index < count));
+  row.querySelectorAll('.pip').forEach((pip, index) => pip.classList.toggle('on', index < Math.min(count, target)));
   const card = pack.cards.find(item => item.number === number);
   row.setAttribute('aria-label', `${number}番 ${card?.name || ''}。所持${count}枚。タップで1枚追加`);
 }
 
 function updateSummary() {
   const values = pack.cards.map(card => counts[card.number]);
-  const completed = values.filter(count => count === target).length;
-  const owned = values.reduce((sum, count) => sum + count, 0);
+  const completed = values.filter(count => count >= target).length;
+  // 4コン進捗には各カード最大4枚までだけ計上する。5枚目以降は実所持数としてのみ保持。
+  const owned = values.reduce((sum, count) => sum + Math.min(count, target), 0);
   const total = pack.cards.length * target;
   const missing = total - owned;
   const incomplete = pack.cards.length - completed;
