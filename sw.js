@@ -1,4 +1,4 @@
-const APP_CACHE = 'duemusume-4con-v3';
+const APP_CACHE = 'duemusume-4con-v5';
 const IMAGE_CACHE = 'duemusume-card-images-v1';
 const ASSETS = [
   './',
@@ -32,7 +32,7 @@ self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   const isOfficialCardImage =
     url.hostname === 'dm.takaratomy.co.jp' &&
-    url.pathname.startsWith('/wp-content/card/cardimage/');
+    (url.pathname.startsWith('/wp-content/card/cardimage/') || url.pathname.startsWith('/wp-content/card/cardthumb/'));
 
   if (isOfficialCardImage) {
     event.respondWith(cacheOfficialImage(event.request));

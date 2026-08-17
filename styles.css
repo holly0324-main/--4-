@@ -543,3 +543,81 @@ h1 {
   .minus-button { min-width: 38px; }
   .count-box { min-width: 48px; }
 }
+
+/* v5: カード種別切り替え + 所持数ボタン操作 */
+[hidden] { display: none !important; }
+
+.menu-label {
+  margin: 4px 4px 8px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+}
+.category-menu { padding: 4px; }
+.category-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.data-menu .category-button {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #211e24;
+  text-align: left;
+}
+.data-menu .category-button:first-child { grid-column: 1 / -1; }
+.data-menu .category-button strong { font-size: 12px; }
+.data-menu .category-button small {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 800;
+}
+.data-menu .category-button.active {
+  border-color: rgba(240,91,130,.65);
+  background: rgba(240,91,130,.13);
+  color: var(--accent-2);
+}
+.data-menu .category-button.active small { color: var(--accent-2); }
+.menu-divider {
+  height: 1px;
+  margin: 8px 4px;
+  background: var(--line);
+}
+.data-menu .menu-action { border-radius: 9px; }
+
+.card-row { cursor: default; }
+.card-row:active { transform: none; }
+.card-sub { flex-wrap: wrap; }
+.card-code {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 750;
+}
+
+.count-box {
+  border: 1px solid var(--line);
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+}
+.count-box:active {
+  transform: scale(.96);
+  background: #37313a;
+}
+.card-row.complete .count-box:active { background: rgba(114,212,155,.20); }
+
+.segmented.single { grid-template-columns: 1fr; }
+
+@media (max-width: 360px) {
+  .data-menu .category-button {
+    padding-inline: 8px;
+  }
+  .data-menu .category-button strong { font-size: 11px; }
+}

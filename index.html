@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="theme-color" content="#151317">
-  <meta name="description" content="ドラ娘100％パック通常版100種の4コン所持数チェッカー">
+  <meta name="description" content="ドラ娘100％パックの4コン・特別版所持数チェッカー">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="ドラ娘4コン">
@@ -19,31 +19,51 @@
     <header class="topbar">
       <div class="title-row">
         <div>
-          <p class="eyebrow">DM26-EX3 / 通常版100種</p>
+          <p id="eyebrow" class="eyebrow">DM26-EX3 / 通常版100種</p>
           <h1>ドラ娘100％ 4コン</h1>
         </div>
-        <button id="moreButton" class="icon-button" type="button" aria-label="データメニュー" aria-expanded="false">•••</button>
+        <button id="moreButton" class="icon-button" type="button" aria-label="カード種別・データメニュー" aria-expanded="false">•••</button>
       </div>
 
       <section class="summary" aria-label="進捗">
         <div class="summary-main">
           <strong id="completionText">0 / 100</strong>
-          <span>4コン完成</span>
+          <span id="completionLabel">4コン完成</span>
         </div>
         <div class="progress-track" aria-hidden="true">
           <div id="progressBar" class="progress-bar"></div>
         </div>
         <div class="summary-sub">
-          <span>所持 <b id="ownedText">0</b> / 400</span>
-          <span>不足 <b id="missingText">400</b>枚</span>
+          <span id="ownedSummary">所持 <b>0</b> / 400</span>
+          <span id="missingSummary">不足 <b>400</b>枚</span>
         </div>
       </section>
 
       <div id="dataMenu" class="data-menu" hidden>
-        <button id="exportButton" type="button">バックアップを書き出す</button>
-        <label class="file-label" for="importInput">バックアップを読み込む</label>
+        <div class="category-menu">
+          <p class="menu-label">表示するカード</p>
+          <div class="category-grid" role="group" aria-label="カード種別を切り替える">
+            <button class="category-button" data-category="normal" type="button" aria-pressed="true">
+              <strong>通常版</strong><small>100種</small>
+            </button>
+            <button class="category-button" data-category="secret" type="button" aria-pressed="false">
+              <strong>シク</strong><small>20種</small>
+            </button>
+            <button class="category-button" data-category="signed" type="button" aria-pressed="false">
+              <strong>サイン</strong><small>20種</small>
+            </button>
+            <button class="category-button" data-category="dragon" type="button" aria-pressed="false">
+              <strong>ドラゴン変身</strong><small>15種</small>
+            </button>
+            <button class="category-button" data-category="diamond" type="button" aria-pressed="false">
+              <strong>ダイヤモンド</strong><small>5種</small>
+            </button>
+          </div>
+        </div>
+        <div class="menu-divider"></div>
+        <button id="exportButton" class="menu-action" type="button">バックアップを書き出す</button>
+        <label class="file-label menu-action" for="importInput">バックアップを読み込む</label>
         <input id="importInput" type="file" accept="application/json,.json" hidden>
-        <button id="resetButton" class="danger" type="button">所持数をすべて0に戻す</button>
         <a class="source-link" href="https://dm.takaratomy.co.jp/product/dm26ex3/" target="_blank" rel="noopener">カード画像：デュエル・マスターズ公式 ↗</a>
       </div>
     </header>
@@ -51,7 +71,7 @@
     <main id="main" class="main-content">
       <section id="checkView" class="view" aria-labelledby="checkTab">
         <div class="helper-row">
-          <p>カード本体をタップで <b>+1枚</b>。画像タップで拡大。</p>
+          <p id="helperText">画像タップで拡大。<b>所持数をタップで +1枚</b>。</p>
           <button id="checkIncompleteButton" class="text-button" type="button">未完成へ</button>
         </div>
         <div id="cardList" class="card-list"></div>
@@ -59,7 +79,7 @@
 
       <section id="missingView" class="view" aria-labelledby="missingTab" hidden>
         <div class="missing-toolbar">
-          <div class="segmented" role="group" aria-label="不足カードの絞り込み">
+          <div id="missingSegments" class="segmented" role="group" aria-label="不足カードの絞り込み">
             <button class="segment active" data-missing-filter="incomplete" type="button">4コン不足</button>
             <button class="segment" data-missing-filter="zero" type="button">0枚のみ</button>
           </div>

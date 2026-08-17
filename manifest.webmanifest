@@ -1,7 +1,7 @@
 {
   "name": "ドラ娘100％ 4コンチェッカー",
   "short_name": "ドラ娘4コン",
-  "description": "DM26-EX3通常版100種の4コン所持数チェッカー",
+  "description": "DM26-EX3通常版100種の4コンと特別版の所持数チェッカー",
   "lang": "ja",
   "start_url": "./",
   "scope": "./",

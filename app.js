@@ -1,15 +1,18 @@
 import { pack } from './packs/dm26ex3.js';
 
-const STORAGE_KEY = `duema4con:${pack.id}:v1`;
-const BACKUP_VERSION = 1;
-const target = pack.targetCopies;
+const BACKUP_VERSION = 2;
+const LEGACY_STORAGE_KEY = `duema4con:${pack.id}:v1`;
+const ACTIVE_CATEGORY_KEY = `duema4con:${pack.id}:active-category:v2`;
+const categoryMap = new Map(pack.categories.map(category => [category.id, category]));
 
 const els = {
+  eyebrow: document.querySelector('#eyebrow'),
   cardList: document.querySelector('#cardList'),
   missingList: document.querySelector('#missingList'),
   completionText: document.querySelector('#completionText'),
-  ownedText: document.querySelector('#ownedText'),
-  missingText: document.querySelector('#missingText'),
+  completionLabel: document.querySelector('#completionLabel'),
+  ownedSummary: document.querySelector('#ownedSummary'),
+  missingSummary: document.querySelector('#missingSummary'),
   progressBar: document.querySelector('#progressBar'),
   missingBadge: document.querySelector('#missingBadge'),
   missingListSummary: document.querySelector('#missingListSummary'),
@@ -17,12 +20,16 @@ const els = {
   missingView: document.querySelector('#missingView'),
   navButtons: [...document.querySelectorAll('.nav-button')],
   filterButtons: [...document.querySelectorAll('[data-missing-filter]')],
+  missingSegments: document.querySelector('#missingSegments'),
+  incompleteFilterButton: document.querySelector('[data-missing-filter="incomplete"]'),
+  zeroFilterButton: document.querySelector('[data-missing-filter="zero"]'),
+  helperText: document.querySelector('#helperText'),
   checkIncompleteButton: document.querySelector('#checkIncompleteButton'),
   moreButton: document.querySelector('#moreButton'),
   dataMenu: document.querySelector('#dataMenu'),
+  categoryButtons: [...document.querySelectorAll('[data-category]')],
   exportButton: document.querySelector('#exportButton'),
   importInput: document.querySelector('#importInput'),
-  resetButton: document.querySelector('#resetButton'),
   imageDialog: document.querySelector('#imageDialog'),
   imageDialogImg: document.querySelector('#imageDialogImg'),
   imageDialogNo: document.querySelector('#imageDialogNo'),
@@ -31,17 +38,26 @@ const els = {
   toast: document.querySelector('#toast'),
 };
 
-let counts = loadCounts();
+let activeCategoryId = loadActiveCategoryId();
+let countsByCategory = Object.fromEntries(pack.categories.map(category => [category.id, loadCounts(category)]));
 let missingFilter = 'incomplete';
 let toastTimer = 0;
 
-function loadCounts() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-    return Object.fromEntries(pack.cards.map(card => [card.number, clampCount(raw[card.number])]));
-  } catch {
-    return Object.fromEntries(pack.cards.map(card => [card.number, 0]));
-  }
+function storageKey(categoryId) {
+  return `duema4con:${pack.id}:${categoryId}:v2`;
+}
+
+function loadActiveCategoryId() {
+  const stored = localStorage.getItem(ACTIVE_CATEGORY_KEY);
+  return categoryMap.has(stored) ? stored : pack.defaultCategoryId;
+}
+
+function getCategory() {
+  return categoryMap.get(activeCategoryId) || pack.categories[0];
+}
+
+function getCounts() {
+  return countsByCategory[activeCategoryId];
 }
 
 function clampCount(value) {
@@ -50,38 +66,64 @@ function clampCount(value) {
   return Math.max(0, Math.trunc(n));
 }
 
-function saveCounts() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(counts));
+function emptyCounts(category) {
+  return Object.fromEntries(category.cards.map(card => [card.id, 0]));
 }
 
-function increment(number) {
-  const before = counts[number];
-  counts[number] = before + 1;
+function normalizeCounts(category, raw, legacyNumberKeys = false) {
+  return Object.fromEntries(category.cards.map(card => {
+    const value = legacyNumberKeys ? raw?.[card.number] : raw?.[card.id];
+    return [card.id, clampCount(value)];
+  }));
+}
+
+function loadCounts(category) {
+  try {
+    const current = localStorage.getItem(storageKey(category.id));
+    if (current !== null) return normalizeCounts(category, JSON.parse(current));
+
+    // 旧版は通常100種だけを number キーで保存していたので、初回だけ自動移行する。
+    if (category.id === 'normal') {
+      const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (legacy !== null) {
+        const migrated = normalizeCounts(category, JSON.parse(legacy), true);
+        localStorage.setItem(storageKey(category.id), JSON.stringify(migrated));
+        return migrated;
+      }
+    }
+  } catch {
+    // 壊れた保存データはこのカテゴリだけ0枚から復旧する。
+  }
+  return emptyCounts(category);
+}
+
+function saveCounts(categoryId = activeCategoryId) {
+  localStorage.setItem(storageKey(categoryId), JSON.stringify(countsByCategory[categoryId]));
+}
+
+function saveAllCounts() {
+  for (const category of pack.categories) saveCounts(category.id);
+}
+
+function increment(cardId) {
+  const counts = getCounts();
+  counts[cardId] = clampCount(counts[cardId]) + 1;
   saveCounts();
   vibrate(8);
-  updateCard(number);
+  updateCard(cardId);
   updateSummary();
   renderMissingList();
 }
 
-function decrement(number) {
-  if (counts[number] <= 0) return;
-  counts[number] -= 1;
+function decrement(cardId) {
+  const counts = getCounts();
+  if (counts[cardId] <= 0) return;
+  counts[cardId] -= 1;
   saveCounts();
   vibrate(8);
-  updateCard(number);
+  updateCard(cardId);
   updateSummary();
   renderMissingList();
-}
-
-function cardImageMarkup(card, className = 'card-thumb') {
-  const number = String(card.number).padStart(3, '0');
-  return `
-    <button class="card-image-button" type="button" aria-label="${number} ${escapeAttribute(card.name)} の画像を拡大">
-      <span class="card-image-placeholder" aria-hidden="true">${number}</span>
-      <img class="${className}" src="${card.imageUrl}" alt="" loading="lazy" decoding="async">
-      <span class="card-image-number" aria-hidden="true">${number}</span>
-    </button>`;
 }
 
 function escapeAttribute(value) {
@@ -92,112 +134,176 @@ function escapeAttribute(value) {
     .replaceAll('>', '&gt;');
 }
 
+function cardImageMarkup(card, className = 'card-thumb') {
+  const firstImage = card.imageUrls?.[0] || '';
+  return `
+    <button class="card-image-button" type="button" aria-label="${escapeAttribute(card.code)} ${escapeAttribute(card.name)} の画像を拡大">
+      <span class="card-image-placeholder" aria-hidden="true">${escapeAttribute(card.displayNo)}</span>
+      <img class="${className}" src="${escapeAttribute(firstImage)}" alt="" loading="lazy" decoding="async">
+      <span class="card-image-number" aria-hidden="true">${escapeAttribute(card.displayNo)}</span>
+    </button>`;
+}
+
 function wireImageButton(container, card) {
   const button = container.querySelector('.card-image-button');
   const image = button.querySelector('img');
-  image.addEventListener('load', () => button.classList.add('loaded'));
-  image.addEventListener('error', () => button.classList.add('image-error'));
-  button.addEventListener('click', event => {
-    event.stopPropagation();
-    openImageDialog(card);
-  });
+  const urls = card.imageUrls || [];
+  let imageIndex = 0;
+
+  const markLoaded = () => {
+    button.classList.add('loaded');
+    button.classList.remove('image-error');
+  };
+  const tryNext = () => {
+    imageIndex += 1;
+    if (imageIndex < urls.length) {
+      image.src = urls[imageIndex];
+      return;
+    }
+    button.classList.add('image-error');
+  };
+
+  image.addEventListener('load', markLoaded);
+  image.addEventListener('error', tryNext);
+  if (image.complete && image.naturalWidth > 0) markLoaded();
+
+  button.addEventListener('click', () => openImageDialog(card));
 }
 
 function renderCardList() {
+  const category = getCategory();
+  const target = category.targetCopies;
   const fragment = document.createDocumentFragment();
-  for (const card of pack.cards) {
+
+  for (const card of category.cards) {
     const row = document.createElement('article');
     row.className = 'card-row';
-    row.dataset.number = String(card.number);
-    row.tabIndex = 0;
-    row.setAttribute('role', 'button');
-    row.setAttribute('aria-label', `${card.number}番 ${card.name}。タップで1枚追加`);
+    row.dataset.cardId = card.id;
     row.innerHTML = `
       ${cardImageMarkup(card)}
       <div class="card-meta">
         <p class="card-name"></p>
         <div class="card-sub">
           <span class="rarity"></span>
+          <span class="card-code"></span>
           <span class="pips" aria-hidden="true"></span>
         </div>
       </div>
       <div class="count-controls">
         <button class="minus-button" type="button" aria-label="1枚減らす">−</button>
-        <div class="count-box" aria-label="所持数"><span><strong>0</strong>/4</span></div>
+        <button class="count-box" type="button" aria-label="所持数を1枚増やす"><span><strong>0</strong>${category.mode === 'fourCon' ? `/${target}` : '枚'}</span></button>
       </div>`;
 
     row.querySelector('.card-name').textContent = card.name;
     row.querySelector('.rarity').textContent = card.rarity;
+    row.querySelector('.card-code').textContent = card.code;
     row.querySelector('.pips').innerHTML = Array.from({ length: target }, () => '<i class="pip"></i>').join('');
     wireImageButton(row, card);
 
-    row.addEventListener('click', event => {
-      if (event.target.closest('.minus-button, .card-image-button')) return;
-      increment(card.number);
-    });
-    row.addEventListener('keydown', event => {
-      if ((event.key === 'Enter' || event.key === ' ') && !event.target.closest('button')) {
-        event.preventDefault();
-        increment(card.number);
-      }
-    });
-    row.querySelector('.minus-button').addEventListener('click', event => {
-      event.stopPropagation();
-      decrement(card.number);
-    });
-
+    row.querySelector('.count-box').addEventListener('click', () => increment(card.id));
+    row.querySelector('.minus-button').addEventListener('click', () => decrement(card.id));
     fragment.append(row);
   }
+
   els.cardList.replaceChildren(fragment);
-  pack.cards.forEach(card => updateCard(card.number));
+  category.cards.forEach(card => updateCard(card.id));
 }
 
-function updateCard(number) {
-  const row = els.cardList.querySelector(`[data-number="${number}"]`);
+function updateCard(cardId) {
+  const category = getCategory();
+  const target = category.targetCopies;
+  const counts = getCounts();
+  const row = els.cardList.querySelector(`[data-card-id="${cardId}"]`);
   if (!row) return;
-  const count = counts[number];
+
+  const count = clampCount(counts[cardId]);
   row.classList.toggle('complete', count >= target);
   row.querySelector('.count-box strong').textContent = String(count);
   row.querySelector('.minus-button').disabled = count === 0;
-  row.querySelectorAll('.pip').forEach((pip, index) => pip.classList.toggle('on', index < Math.min(count, target)));
-  const card = pack.cards.find(item => item.number === number);
-  row.setAttribute('aria-label', `${number}番 ${card?.name || ''}。所持${count}枚。タップで1枚追加`);
+  row.querySelectorAll('.pip').forEach((pip, index) => {
+    pip.classList.toggle('on', index < Math.min(count, target));
+  });
+
+  const card = category.cards.find(item => item.id === cardId);
+  row.querySelector('.count-box').setAttribute('aria-label', `${card?.name || ''} 所持${count}枚。タップで1枚増やす`);
+}
+
+function updateCategoryChrome() {
+  const category = getCategory();
+  const isFourCon = category.mode === 'fourCon';
+
+  els.eyebrow.textContent = `DM26-EX3 / ${category.label}`;
+  els.completionLabel.textContent = isFourCon ? '4コン完成' : '所持済み';
+  els.helperText.innerHTML = '画像タップで拡大。<b>所持数をタップで +1枚</b>。';
+  els.checkIncompleteButton.textContent = isFourCon ? '未完成へ' : '未所持へ';
+
+  els.incompleteFilterButton.textContent = isFourCon ? '4コン不足' : '未所持';
+  els.zeroFilterButton.hidden = !isFourCon;
+  els.missingSegments.classList.toggle('single', !isFourCon);
+
+  for (const button of els.categoryButtons) {
+    const active = button.dataset.category === category.id;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  }
 }
 
 function updateSummary() {
-  const values = pack.cards.map(card => counts[card.number]);
+  const category = getCategory();
+  const target = category.targetCopies;
+  const counts = getCounts();
+  const values = category.cards.map(card => clampCount(counts[card.id]));
   const completed = values.filter(count => count >= target).length;
-  // 4コン進捗には各カード最大4枚までだけ計上する。5枚目以降は実所持数としてのみ保持。
-  const owned = values.reduce((sum, count) => sum + Math.min(count, target), 0);
-  const total = pack.cards.length * target;
-  const missing = total - owned;
-  const incomplete = pack.cards.length - completed;
+  const creditedCopies = values.reduce((sum, count) => sum + Math.min(count, target), 0);
+  const totalCredited = category.cards.length * target;
+  const missingCopies = totalCredited - creditedCopies;
+  const incomplete = category.cards.length - completed;
 
-  els.completionText.textContent = `${completed} / ${pack.cards.length}`;
-  els.ownedText.textContent = String(owned);
-  els.missingText.textContent = String(missing);
-  els.progressBar.style.width = `${(completed / pack.cards.length) * 100}%`;
+  els.completionText.textContent = `${completed} / ${category.cards.length}`;
+  els.progressBar.style.width = `${category.cards.length ? (completed / category.cards.length) * 100 : 0}%`;
+
+  if (category.mode === 'fourCon') {
+    els.ownedSummary.innerHTML = `所持 <b>${creditedCopies}</b> / ${totalCredited}`;
+    els.missingSummary.innerHTML = `不足 <b>${missingCopies}</b>枚`;
+  } else {
+    els.ownedSummary.innerHTML = `所持種類 <b>${completed}</b> / ${category.cards.length}`;
+    els.missingSummary.innerHTML = `未所持 <b>${incomplete}</b>種`;
+  }
+
   els.missingBadge.textContent = String(incomplete);
   els.missingBadge.hidden = incomplete === 0;
 }
 
 function renderMissingList() {
-  const cards = pack.cards.filter(card => {
-    if (missingFilter === 'zero') return counts[card.number] === 0;
-    return counts[card.number] < target;
+  const category = getCategory();
+  const target = category.targetCopies;
+  const counts = getCounts();
+  const isFourCon = category.mode === 'fourCon';
+
+  if (!isFourCon) missingFilter = 'incomplete';
+
+  const cards = category.cards.filter(card => {
+    if (isFourCon && missingFilter === 'zero') return counts[card.id] === 0;
+    return counts[card.id] < target;
   });
 
-  const missingCopies = cards.reduce((sum, card) => sum + (target - counts[card.number]), 0);
-  els.missingListSummary.textContent = missingFilter === 'zero'
-    ? `0枚のカード ${cards.length}種`
-    : `未完成 ${cards.length}種 / あと ${missingCopies}枚`;
+  if (isFourCon) {
+    const missingCopies = cards.reduce((sum, card) => sum + (target - counts[card.id]), 0);
+    els.missingListSummary.textContent = missingFilter === 'zero'
+      ? `0枚のカード ${cards.length}種`
+      : `未完成 ${cards.length}種 / あと ${missingCopies}枚`;
+  } else {
+    els.missingListSummary.textContent = `未所持 ${cards.length}種 / 全${category.cards.length}種`;
+  }
 
   if (cards.length === 0) {
-    els.missingList.innerHTML = `
-      <div class="empty-state">
-        <strong>${missingFilter === 'zero' ? '0枚のカードはありません' : '4コン完成！'}</strong>
-        ${missingFilter === 'zero' ? '全種類を1枚以上持っています。' : '通常版100種がすべて4枚そろっています。'}
-      </div>`;
+    const title = isFourCon
+      ? (missingFilter === 'zero' ? '0枚のカードはありません' : '4コン完成！')
+      : `${category.shortLabel} コンプ！`;
+    const text = isFourCon
+      ? (missingFilter === 'zero' ? '全種類を1枚以上持っています。' : '通常版100種がすべて4枚そろっています。')
+      : `${category.label}をすべて1枚以上持っています。`;
+    els.missingList.innerHTML = `<div class="empty-state"><strong>${escapeAttribute(title)}</strong>${escapeAttribute(text)}</div>`;
     return;
   }
 
@@ -205,19 +311,21 @@ function renderMissingList() {
   for (const card of cards) {
     const row = document.createElement('article');
     row.className = 'missing-row';
-    const count = counts[card.number];
+    const count = counts[card.id];
     row.innerHTML = `
       ${cardImageMarkup(card, 'missing-thumb')}
       <div class="card-meta">
         <p class="card-name"></p>
         <div class="card-sub">
           <span class="rarity"></span>
-          <span>所持 ${count}/4</span>
+          <span class="card-code"></span>
+          <span>所持 ${count}${isFourCon ? `/${target}` : '枚'}</span>
         </div>
       </div>
-      <div class="need-count">あと ${target - count}</div>`;
+      <div class="need-count">${isFourCon ? `あと ${target - count}` : '未所持'}</div>`;
     row.querySelector('.card-name').textContent = card.name;
     row.querySelector('.rarity').textContent = card.rarity;
+    row.querySelector('.card-code').textContent = card.code;
     wireImageButton(row, card);
     fragment.append(row);
   }
@@ -225,19 +333,31 @@ function renderMissingList() {
 }
 
 function openImageDialog(card) {
-  els.imageDialogNo.textContent = `DM26-EX3 ${String(card.number).padStart(3, '0')}/100 ・ ${card.rarity}`;
+  const urls = card.imageUrls || [];
+  let index = 0;
+
+  els.imageDialogNo.textContent = `DM26-EX3 ${card.code} ・ ${card.rarity}`;
   els.imageDialogTitle.textContent = card.name;
-  els.imageDialogImg.src = card.imageUrl;
   els.imageDialogImg.alt = `${card.name} のカード画像`;
+  els.imageDialogImg.onerror = () => {
+    index += 1;
+    if (index < urls.length) {
+      els.imageDialogImg.src = urls[index];
+    } else {
+      els.imageDialogImg.onerror = null;
+    }
+  };
+  els.imageDialogImg.src = urls[0] || '';
 
   if (typeof els.imageDialog.showModal === 'function') {
     els.imageDialog.showModal();
-  } else {
-    window.open(card.imageUrl, '_blank', 'noopener');
+  } else if (urls[0]) {
+    window.open(urls[0], '_blank', 'noopener');
   }
 }
 
 function closeImageDialog() {
+  els.imageDialogImg.onerror = null;
   if (els.imageDialog.open) els.imageDialog.close();
 }
 
@@ -255,33 +375,71 @@ function switchView(view) {
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
+function switchCategory(categoryId) {
+  if (!categoryMap.has(categoryId) || categoryId === activeCategoryId) {
+    closeDataMenu();
+    return;
+  }
+
+  activeCategoryId = categoryId;
+  localStorage.setItem(ACTIVE_CATEGORY_KEY, activeCategoryId);
+  missingFilter = 'incomplete';
+  els.filterButtons.forEach(button => button.classList.toggle('active', button.dataset.missingFilter === 'incomplete'));
+  updateCategoryChrome();
+  renderCardList();
+  updateSummary();
+  renderMissingList();
+  closeDataMenu();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function closeDataMenu() {
+  els.dataMenu.hidden = true;
+  els.moreButton.setAttribute('aria-expanded', 'false');
+}
+
 function exportBackup() {
   const data = {
     app: 'duema-4con-checker',
     version: BACKUP_VERSION,
     packId: pack.id,
     exportedAt: new Date().toISOString(),
-    counts,
+    activeCategoryId,
+    countsByCategory,
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = `${pack.id}-4con-backup.json`;
+  anchor.download = `${pack.id}-checker-backup.json`;
   anchor.click();
   URL.revokeObjectURL(url);
-  showToast('バックアップを書き出しました');
+  showToast('全カテゴリをバックアップしました');
 }
 
 async function importBackup(file) {
   try {
     const data = JSON.parse(await file.text());
-    if (data?.app !== 'duema-4con-checker' || data?.packId !== pack.id || !data?.counts) {
+    if (data?.app !== 'duema-4con-checker' || data?.packId !== pack.id) throw new Error('format');
+
+    if (data.version >= 2 && data.countsByCategory) {
+      for (const category of pack.categories) {
+        countsByCategory[category.id] = normalizeCounts(category, data.countsByCategory[category.id] || {});
+      }
+      if (categoryMap.has(data.activeCategoryId)) activeCategoryId = data.activeCategoryId;
+    } else if (data.counts) {
+      // 旧バックアップは通常100種だけ復元し、追加レアリティの所持数には触れない。
+      const normal = categoryMap.get('normal');
+      countsByCategory.normal = normalizeCounts(normal, data.counts, true);
+    } else {
       throw new Error('format');
     }
-    counts = Object.fromEntries(pack.cards.map(card => [card.number, clampCount(data.counts[card.number])]));
-    saveCounts();
-    pack.cards.forEach(card => updateCard(card.number));
+
+    saveAllCounts();
+    localStorage.setItem(ACTIVE_CATEGORY_KEY, activeCategoryId);
+    missingFilter = 'incomplete';
+    updateCategoryChrome();
+    renderCardList();
     updateSummary();
     renderMissingList();
     showToast('バックアップを読み込みました');
@@ -305,38 +463,33 @@ function vibrate(ms) {
 
 els.navButtons.forEach(button => button.addEventListener('click', () => switchView(button.dataset.view)));
 els.filterButtons.forEach(button => button.addEventListener('click', () => {
+  if (button.hidden) return;
   missingFilter = button.dataset.missingFilter;
   els.filterButtons.forEach(item => item.classList.toggle('active', item === button));
   renderMissingList();
 }));
 
 els.checkIncompleteButton.addEventListener('click', () => {
-  const first = pack.cards.find(card => counts[card.number] < target);
+  const category = getCategory();
+  const counts = getCounts();
+  const first = category.cards.find(card => counts[card.id] < category.targetCopies);
   if (!first) {
-    showToast('全100種が4コン完成しています');
+    showToast(category.mode === 'fourCon' ? '全100種が4コン完成しています' : `${category.label}はコンプリート済みです`);
     return;
   }
-  document.querySelector(`[data-number="${first.number}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  els.cardList.querySelector(`[data-card-id="${first.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 });
 
 els.moreButton.addEventListener('click', () => {
-  const next = els.dataMenu.hidden;
-  els.dataMenu.hidden = !next;
-  els.moreButton.setAttribute('aria-expanded', String(next));
+  const opening = els.dataMenu.hidden;
+  els.dataMenu.hidden = !opening;
+  els.moreButton.setAttribute('aria-expanded', String(opening));
 });
+els.categoryButtons.forEach(button => button.addEventListener('click', () => switchCategory(button.dataset.category)));
 els.exportButton.addEventListener('click', exportBackup);
 els.importInput.addEventListener('change', () => {
   const [file] = els.importInput.files;
   if (file) importBackup(file);
-});
-els.resetButton.addEventListener('click', () => {
-  if (!confirm('所持数をすべて0枚に戻します。バックアップしていないデータは元に戻せません。')) return;
-  counts = Object.fromEntries(pack.cards.map(card => [card.number, 0]));
-  saveCounts();
-  pack.cards.forEach(card => updateCard(card.number));
-  updateSummary();
-  renderMissingList();
-  showToast('所持数を0枚に戻しました');
 });
 
 els.imageDialogClose.addEventListener('click', closeImageDialog);
@@ -344,6 +497,7 @@ els.imageDialog.addEventListener('click', event => {
   if (event.target === els.imageDialog) closeImageDialog();
 });
 
+updateCategoryChrome();
 renderCardList();
 updateSummary();
 renderMissingList();
