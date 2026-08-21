@@ -72,7 +72,10 @@
       <section id="checkView" class="view" aria-labelledby="checkTab">
         <div class="helper-row">
           <p id="helperText">画像タップで拡大。<b>所持数をタップで +1枚</b>。</p>
-          <button id="checkIncompleteButton" class="text-button" type="button">未完成へ</button>
+          <div class="helper-actions">
+            <button id="checkIncompleteButton" class="text-button" type="button">未完成へ</button>
+            <button id="inputModeButton" class="mode-toggle" type="button" aria-pressed="false">注文予定</button>
+          </div>
         </div>
         <div id="cardList" class="card-list"></div>
       </section>

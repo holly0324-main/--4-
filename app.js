@@ -1,8 +1,10 @@
 import { pack } from './packs/dm26ex3.js';
 
-const BACKUP_VERSION = 2;
+const BACKUP_VERSION = 3;
 const LEGACY_STORAGE_KEY = `duema4con:${pack.id}:v1`;
 const ACTIVE_CATEGORY_KEY = `duema4con:${pack.id}:active-category:v2`;
+const INPUT_MODE_KEY = `duema4con:${pack.id}:input-mode:v3`;
+const INPUT_MODES = new Set(['owned', 'planned']);
 const categoryMap = new Map(pack.categories.map(category => [category.id, category]));
 
 const els = {
@@ -25,6 +27,8 @@ const els = {
   zeroFilterButton: document.querySelector('[data-missing-filter="zero"]'),
   helperText: document.querySelector('#helperText'),
   checkIncompleteButton: document.querySelector('#checkIncompleteButton'),
+  inputModeButton: document.querySelector('#inputModeButton'),
+  appShell: document.querySelector('.app-shell'),
   moreButton: document.querySelector('#moreButton'),
   dataMenu: document.querySelector('#dataMenu'),
   categoryButtons: [...document.querySelectorAll('[data-category]')],
@@ -40,11 +44,22 @@ const els = {
 
 let activeCategoryId = loadActiveCategoryId();
 let countsByCategory = Object.fromEntries(pack.categories.map(category => [category.id, loadCounts(category)]));
+let plannedByCategory = Object.fromEntries(pack.categories.map(category => [category.id, loadPlanned(category)]));
+let inputMode = loadInputMode();
 let missingFilter = 'incomplete';
 let toastTimer = 0;
 
 function storageKey(categoryId) {
   return `duema4con:${pack.id}:${categoryId}:v2`;
+}
+
+function plannedStorageKey(categoryId) {
+  return `duema4con:${pack.id}:${categoryId}:planned:v3`;
+}
+
+function loadInputMode() {
+  const stored = localStorage.getItem(INPUT_MODE_KEY);
+  return INPUT_MODES.has(stored) ? stored : 'owned';
 }
 
 function loadActiveCategoryId() {
@@ -58,6 +73,10 @@ function getCategory() {
 
 function getCounts() {
   return countsByCategory[activeCategoryId];
+}
+
+function getPlanned() {
+  return plannedByCategory[activeCategoryId];
 }
 
 function clampCount(value) {
@@ -97,18 +116,45 @@ function loadCounts(category) {
   return emptyCounts(category);
 }
 
+function loadPlanned(category) {
+  try {
+    const current = localStorage.getItem(plannedStorageKey(category.id));
+    if (current !== null) return normalizeCounts(category, JSON.parse(current));
+  } catch {
+    // 壊れた注文予定データはこのカテゴリだけ0枚から復旧する。
+  }
+  return emptyCounts(category);
+}
+
 function saveCounts(categoryId = activeCategoryId) {
   localStorage.setItem(storageKey(categoryId), JSON.stringify(countsByCategory[categoryId]));
 }
 
-function saveAllCounts() {
-  for (const category of pack.categories) saveCounts(category.id);
+function savePlanned(categoryId = activeCategoryId) {
+  localStorage.setItem(plannedStorageKey(categoryId), JSON.stringify(plannedByCategory[categoryId]));
+}
+
+function saveAllData() {
+  for (const category of pack.categories) {
+    saveCounts(category.id);
+    savePlanned(category.id);
+  }
 }
 
 function increment(cardId) {
   const counts = getCounts();
-  counts[cardId] = clampCount(counts[cardId]) + 1;
-  saveCounts();
+  const planned = getPlanned();
+
+  if (inputMode === 'planned') {
+    planned[cardId] = clampCount(planned[cardId]) + 1;
+    savePlanned();
+  } else {
+    counts[cardId] = clampCount(counts[cardId]) + 1;
+    if (planned[cardId] > 0) planned[cardId] -= 1;
+    saveCounts();
+    savePlanned();
+  }
+
   vibrate(8);
   updateCard(cardId);
   updateSummary();
@@ -117,9 +163,18 @@ function increment(cardId) {
 
 function decrement(cardId) {
   const counts = getCounts();
-  if (counts[cardId] <= 0) return;
-  counts[cardId] -= 1;
-  saveCounts();
+  const planned = getPlanned();
+
+  if (inputMode === 'planned') {
+    if (planned[cardId] <= 0) return;
+    planned[cardId] -= 1;
+    savePlanned();
+  } else {
+    if (counts[cardId] <= 0) return;
+    counts[cardId] -= 1;
+    saveCounts();
+  }
+
   vibrate(8);
   updateCard(cardId);
   updateSummary();
@@ -191,7 +246,7 @@ function renderCardList() {
       </div>
       <div class="count-controls">
         <button class="minus-button" type="button" aria-label="1枚減らす">−</button>
-        <button class="count-box" type="button" aria-label="所持数を1枚増やす"><span><strong>0</strong>${category.mode === 'fourCon' ? `/${target}` : '枚'}</span></button>
+        <button class="count-box" type="button" aria-label="所持数を1枚増やす"><span class="count-value"><strong class="owned-count">0</strong><em class="planned-count"></em><span class="count-target">${category.mode === 'fourCon' ? `/${target}` : '枚'}</span></span></button>
       </div>`;
 
     row.querySelector('.card-name').textContent = card.name;
@@ -213,19 +268,40 @@ function updateCard(cardId) {
   const category = getCategory();
   const target = category.targetCopies;
   const counts = getCounts();
+  const planned = getPlanned();
   const row = els.cardList.querySelector(`[data-card-id="${cardId}"]`);
   if (!row) return;
 
   const count = clampCount(counts[cardId]);
-  row.classList.toggle('complete', count >= target);
-  row.querySelector('.count-box strong').textContent = String(count);
-  row.querySelector('.minus-button').disabled = count === 0;
+  const plannedCount = clampCount(planned[cardId]);
+  const complete = count >= target;
+  row.classList.toggle('complete', complete);
+  row.classList.toggle('has-planned', plannedCount > 0);
+  row.querySelector('.owned-count').textContent = String(count);
+  const plannedEl = row.querySelector('.planned-count');
+  plannedEl.textContent = plannedCount > 0 ? `+${plannedCount}` : '';
+  plannedEl.hidden = plannedCount === 0;
+
+  const activeDecrementCount = inputMode === 'planned' ? plannedCount : count;
+  const minus = row.querySelector('.minus-button');
+  minus.disabled = activeDecrementCount === 0;
+
   row.querySelectorAll('.pip').forEach((pip, index) => {
-    pip.classList.toggle('on', index < Math.min(count, target));
+    const ownedOn = index < Math.min(count, target);
+    const plannedOn = !ownedOn && index < Math.min(count + plannedCount, target);
+    pip.classList.toggle('owned', ownedOn);
+    pip.classList.toggle('planned', plannedOn);
   });
 
   const card = category.cards.find(item => item.id === cardId);
-  row.querySelector('.count-box').setAttribute('aria-label', `${card?.name || ''} 所持${count}枚。タップで1枚増やす`);
+  const countBox = row.querySelector('.count-box');
+  if (inputMode === 'planned') {
+    countBox.setAttribute('aria-label', `${card?.name || ''} 所持${count}枚、注文予定${plannedCount}枚。タップで注文予定を1枚増やす`);
+    minus.setAttribute('aria-label', `${card?.name || ''} の注文予定を1枚減らす`);
+  } else {
+    countBox.setAttribute('aria-label', `${card?.name || ''} 所持${count}枚、注文予定${plannedCount}枚。タップで所持数を1枚増やす${plannedCount > 0 ? '。注文予定から1枚振り替えます' : ''}`);
+    minus.setAttribute('aria-label', `${card?.name || ''} の所持数を1枚減らす`);
+  }
 }
 
 function updateCategoryChrome() {
@@ -234,8 +310,16 @@ function updateCategoryChrome() {
 
   els.eyebrow.textContent = `DM26-EX3 / ${category.label}`;
   els.completionLabel.textContent = isFourCon ? '4コン完成' : '所持済み';
-  els.helperText.innerHTML = '画像タップで拡大。<b>所持数をタップで +1枚</b>。';
+  const isPlannedMode = inputMode === 'planned';
+  els.helperText.innerHTML = isPlannedMode
+    ? '画像タップで拡大。<b>注文予定をタップで +1枚</b>。'
+    : '画像タップで拡大。<b>所持数をタップで +1枚</b>。';
   els.checkIncompleteButton.textContent = isFourCon ? '未完成へ' : '未所持へ';
+  els.inputModeButton.textContent = isPlannedMode ? '所持数' : '注文予定';
+  els.inputModeButton.classList.toggle('planned-active', isPlannedMode);
+  els.inputModeButton.setAttribute('aria-pressed', String(isPlannedMode));
+  els.inputModeButton.setAttribute('aria-label', isPlannedMode ? '所持数モードに切り替える' : '注文予定モードに切り替える');
+  els.appShell.classList.toggle('planned-mode', isPlannedMode);
 
   els.incompleteFilterButton.textContent = isFourCon ? '4コン不足' : '未所持';
   els.zeroFilterButton.hidden = !isFourCon;
@@ -278,6 +362,7 @@ function renderMissingList() {
   const category = getCategory();
   const target = category.targetCopies;
   const counts = getCounts();
+  const planned = getPlanned();
   const isFourCon = category.mode === 'fourCon';
 
   if (!isFourCon) missingFilter = 'incomplete';
@@ -312,6 +397,7 @@ function renderMissingList() {
     const row = document.createElement('article');
     row.className = 'missing-row';
     const count = counts[card.id];
+    const plannedCount = planned[card.id] || 0;
     row.innerHTML = `
       ${cardImageMarkup(card, 'missing-thumb')}
       <div class="card-meta">
@@ -319,7 +405,7 @@ function renderMissingList() {
         <div class="card-sub">
           <span class="rarity"></span>
           <span class="card-code"></span>
-          <span>所持 ${count}${isFourCon ? `/${target}` : '枚'}</span>
+          <span>所持 ${count}${plannedCount > 0 ? `<b class="planned-inline">+${plannedCount}</b>` : ''}${isFourCon ? `/${target}` : '枚'}</span>
         </div>
       </div>
       <div class="need-count">${isFourCon ? `あと ${target - count}` : '未所持'}</div>`;
@@ -405,7 +491,9 @@ function exportBackup() {
     packId: pack.id,
     exportedAt: new Date().toISOString(),
     activeCategoryId,
+    inputMode,
     countsByCategory,
+    plannedByCategory,
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -425,18 +513,24 @@ async function importBackup(file) {
     if (data.version >= 2 && data.countsByCategory) {
       for (const category of pack.categories) {
         countsByCategory[category.id] = normalizeCounts(category, data.countsByCategory[category.id] || {});
+        plannedByCategory[category.id] = data.version >= 3
+          ? normalizeCounts(category, data.plannedByCategory?.[category.id] || {})
+          : emptyCounts(category);
       }
       if (categoryMap.has(data.activeCategoryId)) activeCategoryId = data.activeCategoryId;
+      if (INPUT_MODES.has(data.inputMode)) inputMode = data.inputMode;
     } else if (data.counts) {
       // 旧バックアップは通常100種だけ復元し、追加レアリティの所持数には触れない。
       const normal = categoryMap.get('normal');
       countsByCategory.normal = normalizeCounts(normal, data.counts, true);
+      plannedByCategory.normal = emptyCounts(normal);
     } else {
       throw new Error('format');
     }
 
-    saveAllCounts();
+    saveAllData();
     localStorage.setItem(ACTIVE_CATEGORY_KEY, activeCategoryId);
+    localStorage.setItem(INPUT_MODE_KEY, inputMode);
     missingFilter = 'incomplete';
     updateCategoryChrome();
     renderCardList();
@@ -468,6 +562,14 @@ els.filterButtons.forEach(button => button.addEventListener('click', () => {
   els.filterButtons.forEach(item => item.classList.toggle('active', item === button));
   renderMissingList();
 }));
+
+els.inputModeButton.addEventListener('click', () => {
+  inputMode = inputMode === 'owned' ? 'planned' : 'owned';
+  localStorage.setItem(INPUT_MODE_KEY, inputMode);
+  updateCategoryChrome();
+  getCategory().cards.forEach(card => updateCard(card.id));
+  showToast(inputMode === 'planned' ? '注文予定モードに切り替えました' : '所持数モードに切り替えました');
+});
 
 els.checkIncompleteButton.addEventListener('click', () => {
   const category = getCategory();
