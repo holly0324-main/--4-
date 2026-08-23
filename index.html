@@ -74,7 +74,22 @@
           <p id="helperText">画像タップで拡大。<b>所持数をタップで +1枚</b>。</p>
           <div class="helper-actions">
             <button id="checkIncompleteButton" class="text-button" type="button">未完成へ</button>
-            <button id="inputModeButton" class="mode-toggle" type="button" aria-pressed="false">注文予定</button>
+            <div class="mode-picker">
+              <button id="inputModeButton" class="mode-toggle" type="button" aria-haspopup="menu" aria-expanded="false">
+                <span id="inputModeButtonLabel">所持数</span><span class="mode-caret" aria-hidden="true">▾</span>
+              </button>
+              <div id="inputModeMenu" class="mode-menu" role="menu" hidden>
+                <button class="mode-option" data-input-mode="owned" type="button" role="menuitemradio" aria-checked="true">
+                  <span class="mode-option-mark">✓</span><span>所持数</span>
+                </button>
+                <button class="mode-option" data-input-mode="planned" type="button" role="menuitemradio" aria-checked="false">
+                  <span class="mode-option-mark">✓</span><span>注文予定</span>
+                </button>
+                <button class="mode-option" data-input-mode="deck" type="button" role="menuitemradio" aria-checked="false">
+                  <span class="mode-option-mark">✓</span><span>デッキ使用</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
         <div id="cardList" class="card-list"></div>

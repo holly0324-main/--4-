@@ -12,6 +12,8 @@
   --danger: #ff6b6b;
   --planned: #5aa9ff;
   --planned-soft: rgba(90,169,255,.14);
+  --deck: #f2a94b;
+  --deck-soft: rgba(242,169,75,.14);
   --bottom-nav-height: 74px;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
 }
@@ -290,6 +292,7 @@ h1 {
 .pip.owned { background: var(--accent); }
 .card-row.complete .pip.owned { background: var(--good); }
 .pip.planned { background: var(--planned); }
+.pip.deck { background: var(--deck) !important; }
 
 .count-controls {
   display: grid;
@@ -626,16 +629,23 @@ h1 {
 }
 
 
-/* v6: 注文予定モード */
+/* v7: 入力モード（所持数 / 注文予定 / デッキ使用） */
 .helper-actions {
   display: flex;
   flex: none;
   align-items: center;
   gap: 4px;
 }
+.mode-picker {
+  position: relative;
+  flex: none;
+}
 .mode-toggle {
+  display: inline-flex;
   min-height: 34px;
-  padding: 0 9px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px 0 9px;
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--panel);
@@ -645,17 +655,71 @@ h1 {
   white-space: nowrap;
 }
 .mode-toggle:active { transform: scale(.97); }
+.mode-caret {
+  color: #746d78;
+  font-size: 9px;
+}
 .mode-toggle.planned-active {
   border-color: rgba(90,169,255,.68);
   background: var(--planned-soft);
   color: #9dcdff;
 }
+.mode-toggle.deck-active {
+  border-color: rgba(242,169,75,.70);
+  background: var(--deck-soft);
+  color: #ffd293;
+}
+.mode-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 5px);
+  right: 0;
+  width: 142px;
+  overflow: hidden;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: rgba(25,23,28,.98);
+  box-shadow: 0 12px 30px rgba(0,0,0,.38);
+}
+.mode-option {
+  display: grid;
+  width: 100%;
+  min-height: 39px;
+  grid-template-columns: 18px 1fr;
+  align-items: center;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 850;
+  text-align: left;
+}
+.mode-option:active { background: var(--panel-2); }
+.mode-option.active { color: var(--text); background: #242028; }
+.mode-option-mark { visibility: hidden; color: var(--good); font-weight: 1000; }
+.mode-option.active .mode-option-mark { visibility: visible; }
+
 .planned-mode .count-box {
   border-color: rgba(90,169,255,.46);
 }
 .planned-mode .count-box:active {
   background: rgba(90,169,255,.18);
 }
+.deck-mode .count-box {
+  min-width: 84px;
+  border-color: rgba(242,169,75,.52);
+  background: var(--deck-soft);
+}
+.deck-mode .count-controls { grid-template-columns: 42px 84px; }
+.deck-mode .card-row.complete .count-box { background: var(--deck-soft); color: #ffd293; }
+.deck-mode .card-row.complete .count-box:active { background: rgba(242,169,75,.22); }
+.deck-mode .count-box:active { background: rgba(242,169,75,.22); }
+.deck-mode .card-row.has-deck { border-color: rgba(242,169,75,.28); }
+.deck-mode .card-row.complete.has-deck { border-color: rgba(242,169,75,.36); }
+
 .planned-count {
   margin-left: 1px;
   color: var(--planned);
@@ -673,11 +737,46 @@ h1 {
 .card-row.has-planned:not(.complete) {
   border-color: rgba(90,169,255,.26);
 }
+.deck-mode .card-row.has-deck:not(.complete),
+.deck-mode .card-row.has-deck.has-planned:not(.complete) {
+  border-color: rgba(242,169,75,.28);
+}
+.deck-count-value {
+  display: grid;
+  gap: 2px;
+  line-height: 1;
+}
+.deck-count-value[hidden], .owned-planned-value[hidden] { display: none; }
+.deck-main {
+  color: #ffd293;
+  font-size: 11px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.deck-main strong {
+  color: var(--deck) !important;
+  font-size: 21px !important;
+}
+.deck-sub {
+  color: var(--muted);
+  font-size: 8.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
 
 @media (max-width: 390px) {
   .helper-row { gap: 4px; }
   .helper-row p { font-size: 10.5px; }
   .helper-actions { gap: 2px; }
   .text-button { padding-inline: 5px; font-size: 11px; }
-  .mode-toggle { padding-inline: 7px; font-size: 10.5px; }
+  .mode-toggle { padding-inline: 6px; font-size: 10px; }
 }
+
+@media (max-width: 350px) {
+  .helper-row p { max-width: 142px; font-size: 9.5px; }
+  .deck-mode .count-controls { grid-template-columns: 38px 78px; }
+  .deck-mode .minus-button { min-width: 38px; }
+  .deck-mode .count-box { min-width: 78px; }
+  .deck-sub { font-size: 8px; }
+}
+
