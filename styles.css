@@ -282,7 +282,7 @@ h1 {
   font-weight: 900;
   text-align: center;
 }
-.pips { display: flex; gap: 4px; }
+.pips { display: flex; flex-wrap: wrap; gap: 4px; max-width: 100%; }
 .pip {
   width: 14px;
   height: 5px;
@@ -734,6 +734,10 @@ h1 {
   color: var(--planned);
   font-weight: 900;
 }
+.deck-inline {
+  color: var(--deck);
+  font-weight: 900;
+}
 .card-row.has-planned:not(.complete) {
   border-color: rgba(90,169,255,.26);
 }
@@ -780,3 +784,10 @@ h1 {
   .deck-sub { font-size: 8px; }
 }
 
+
+
+/* v8: バーは常時、左からストレージ保管 → デッキ使用（総所持右端） → 注文予定。 */
+.card-row.has-deck .pip.deck { box-shadow: 0 0 0 1px rgba(242,169,75,.12); }
+.card-row.has-planned .pip.planned { box-shadow: 0 0 0 1px rgba(90,169,255,.10); }
+
+.pip.target-edge { margin-right: 4px; }

@@ -97,6 +97,29 @@ function clampCount(value) {
   return Math.max(0, Math.trunc(n));
 }
 
+function getStorageCount(ownedCount, deckCount) {
+  const owned = clampCount(ownedCount);
+  const deck = Math.min(clampCount(deckCount), owned);
+  return Math.max(0, owned - deck);
+}
+
+function getPipStates(ownedCount, deckCount, plannedCount, target) {
+  const owned = clampCount(ownedCount);
+  const deck = Math.min(clampCount(deckCount), owned);
+  const stored = owned - deck;
+  const planned = clampCount(plannedCount);
+  const visible = Math.max(target, owned + planned);
+  const states = [];
+
+  for (let index = 0; index < visible; index += 1) {
+    if (index < stored) states.push('owned');
+    else if (index < owned) states.push('deck');
+    else if (index < owned + planned) states.push('planned');
+    else states.push('empty');
+  }
+  return states;
+}
+
 function emptyCounts(category) {
   return Object.fromEntries(category.cards.map(card => [card.id, 0]));
 }
@@ -308,7 +331,7 @@ function renderCardList() {
     row.querySelector('.card-name').textContent = card.name;
     row.querySelector('.rarity').textContent = card.rarity;
     row.querySelector('.card-code').textContent = card.code;
-    row.querySelector('.pips').innerHTML = Array.from({ length: target }, () => '<i class="pip"></i>').join('');
+    row.querySelector('.pips').innerHTML = '';
     wireImageButton(row, card);
 
     row.querySelector('.count-box').addEventListener('click', () => increment(card.id));
@@ -337,7 +360,8 @@ function updateCard(cardId) {
     saveDeck();
   }
 
-  const complete = count >= target;
+  const storedCount = getStorageCount(count, deckCount);
+  const complete = storedCount >= target;
   const isDeckMode = inputMode === 'deck';
   row.classList.toggle('complete', complete);
   row.classList.toggle('has-planned', plannedCount > 0);
@@ -352,7 +376,7 @@ function updateCard(cardId) {
   const deckValue = row.querySelector('.deck-count-value');
   deckValue.hidden = !isDeckMode;
   row.querySelector('.deck-count').textContent = String(deckCount);
-  row.querySelector('.deck-sub').textContent = `所持 ${count}・空き ${Math.max(0, count - deckCount)}`;
+  row.querySelector('.deck-sub').textContent = `保管 ${storedCount}・総 ${count}`;
 
   const activeDecrementCount = inputMode === 'planned'
     ? plannedCount
@@ -362,25 +386,32 @@ function updateCard(cardId) {
   const minus = row.querySelector('.minus-button');
   minus.disabled = activeDecrementCount === 0;
 
-  row.querySelectorAll('.pip').forEach((pip, index) => {
-    const ownedOn = index < Math.min(count, target);
-    const plannedOn = !isDeckMode && !ownedOn && index < Math.min(count + plannedCount, target);
-    const deckOn = isDeckMode && index < Math.min(deckCount, target);
-    pip.classList.toggle('owned', ownedOn);
-    pip.classList.toggle('planned', plannedOn);
-    pip.classList.toggle('deck', deckOn);
+  // バーは常に「保管 → デッキ使用 → 注文予定」の順。
+  // デッキ使用分は総所持の右端から色が付くので、保管が4枚未満になると
+  // 4コン領域へ右側から侵食して見える。
+  const pipStates = getPipStates(count, deckCount, plannedCount, target);
+  const pips = row.querySelector('.pips');
+  if (pips.children.length !== pipStates.length) {
+    pips.innerHTML = pipStates.map(() => '<i class="pip"></i>').join('');
+  }
+  [...pips.children].forEach((pip, index) => {
+    const state = pipStates[index];
+    pip.classList.toggle('owned', state === 'owned');
+    pip.classList.toggle('deck', state === 'deck');
+    pip.classList.toggle('planned', state === 'planned');
+    pip.classList.toggle('target-edge', pipStates.length > target && index === target - 1);
   });
 
   const card = category.cards.find(item => item.id === cardId);
   const countBox = row.querySelector('.count-box');
   if (inputMode === 'planned') {
-    countBox.setAttribute('aria-label', `${card?.name || ''} 所持${count}枚、注文予定${plannedCount}枚。タップで注文予定を1枚増やす`);
+    countBox.setAttribute('aria-label', `${card?.name || ''} 総所持${count}枚、ストレージ${storedCount}枚、注文予定${plannedCount}枚。タップで注文予定を1枚増やす`);
     minus.setAttribute('aria-label', `${card?.name || ''} の注文予定を1枚減らす`);
   } else if (inputMode === 'deck') {
-    countBox.setAttribute('aria-label', `${card?.name || ''} 所持${count}枚、デッキ使用${deckCount}枚、空き${Math.max(0, count - deckCount)}枚。タップでデッキ使用を1枚増やす`);
+    countBox.setAttribute('aria-label', `${card?.name || ''} 総所持${count}枚、デッキ使用${deckCount}枚、ストレージ${storedCount}枚。タップでデッキ使用を1枚増やす`);
     minus.setAttribute('aria-label', `${card?.name || ''} のデッキ使用を1枚減らす`);
   } else {
-    countBox.setAttribute('aria-label', `${card?.name || ''} 所持${count}枚、注文予定${plannedCount}枚。タップで所持数を1枚増やす${plannedCount > 0 ? '。注文予定から1枚振り替えます' : ''}`);
+    countBox.setAttribute('aria-label', `${card?.name || ''} 総所持${count}枚、ストレージ${storedCount}枚、注文予定${plannedCount}枚。タップで所持数を1枚増やす${plannedCount > 0 ? '。注文予定から1枚振り替えます' : ''}`);
     minus.setAttribute('aria-label', `${card?.name || ''} の所持数を1枚減らす`);
   }
 }
@@ -396,7 +427,7 @@ function updateCategoryChrome() {
   if (inputMode === 'planned') {
     els.helperText.innerHTML = '画像タップで拡大。<b>注文予定をタップで +1枚</b>。';
   } else if (inputMode === 'deck') {
-    els.helperText.innerHTML = '画像タップで拡大。<b>デッキ使用をタップで +1枚</b>。';
+    els.helperText.innerHTML = '画像タップで拡大。<b>デッキ使用をタップで +1枚</b>。橙はデッキ中。';
   } else {
     els.helperText.innerHTML = '画像タップで拡大。<b>所持数をタップで +1枚</b>。';
   }
@@ -430,9 +461,10 @@ function updateSummary() {
   const category = getCategory();
   const target = category.targetCopies;
   const counts = getCounts();
-  const values = category.cards.map(card => clampCount(counts[card.id]));
-  const completed = values.filter(count => count >= target).length;
-  const creditedCopies = values.reduce((sum, count) => sum + Math.min(count, target), 0);
+  const deck = getDeck();
+  const storedValues = category.cards.map(card => getStorageCount(counts[card.id], deck[card.id]));
+  const completed = storedValues.filter(count => count >= target).length;
+  const creditedCopies = storedValues.reduce((sum, count) => sum + Math.min(count, target), 0);
   const totalCredited = category.cards.length * target;
   const missingCopies = totalCredited - creditedCopies;
   const incomplete = category.cards.length - completed;
@@ -441,11 +473,11 @@ function updateSummary() {
   els.progressBar.style.width = `${category.cards.length ? (completed / category.cards.length) * 100 : 0}%`;
 
   if (category.mode === 'fourCon') {
-    els.ownedSummary.innerHTML = `所持 <b>${creditedCopies}</b> / ${totalCredited}`;
+    els.ownedSummary.innerHTML = `ストレージ <b>${creditedCopies}</b> / ${totalCredited}`;
     els.missingSummary.innerHTML = `不足 <b>${missingCopies}</b>枚`;
   } else {
-    els.ownedSummary.innerHTML = `所持種類 <b>${completed}</b> / ${category.cards.length}`;
-    els.missingSummary.innerHTML = `未所持 <b>${incomplete}</b>種`;
+    els.ownedSummary.innerHTML = `ストレージ所持 <b>${completed}</b> / ${category.cards.length}`;
+    els.missingSummary.innerHTML = `未保管 <b>${incomplete}</b>種`;
   }
 
   els.missingBadge.textContent = String(incomplete);
@@ -457,31 +489,36 @@ function renderMissingList() {
   const target = category.targetCopies;
   const counts = getCounts();
   const planned = getPlanned();
+  const deck = getDeck();
   const isFourCon = category.mode === 'fourCon';
 
   if (!isFourCon) missingFilter = 'incomplete';
 
   const cards = category.cards.filter(card => {
-    if (isFourCon && missingFilter === 'zero') return counts[card.id] === 0;
-    return counts[card.id] < target;
+    const storedCount = getStorageCount(counts[card.id], deck[card.id]);
+    if (isFourCon && missingFilter === 'zero') return storedCount === 0;
+    return storedCount < target;
   });
 
   if (isFourCon) {
-    const missingCopies = cards.reduce((sum, card) => sum + (target - counts[card.id]), 0);
+    const missingCopies = cards.reduce((sum, card) => {
+      const storedCount = getStorageCount(counts[card.id], deck[card.id]);
+      return sum + (target - storedCount);
+    }, 0);
     els.missingListSummary.textContent = missingFilter === 'zero'
-      ? `0枚のカード ${cards.length}種`
+      ? `ストレージ0枚 ${cards.length}種`
       : `未完成 ${cards.length}種 / あと ${missingCopies}枚`;
   } else {
-    els.missingListSummary.textContent = `未所持 ${cards.length}種 / 全${category.cards.length}種`;
+    els.missingListSummary.textContent = `未保管 ${cards.length}種 / 全${category.cards.length}種`;
   }
 
   if (cards.length === 0) {
     const title = isFourCon
-      ? (missingFilter === 'zero' ? '0枚のカードはありません' : '4コン完成！')
+      ? (missingFilter === 'zero' ? 'ストレージ0枚のカードはありません' : '4コン完成！')
       : `${category.shortLabel} コンプ！`;
     const text = isFourCon
-      ? (missingFilter === 'zero' ? '全種類を1枚以上持っています。' : '通常版100種がすべて4枚そろっています。')
-      : `${category.label}をすべて1枚以上持っています。`;
+      ? (missingFilter === 'zero' ? '全種類が専用ストレージに1枚以上あります。' : '通常版100種が専用ストレージにすべて4枚そろっています。')
+      : `${category.label}が専用ストレージにすべて1枚以上あります。`;
     els.missingList.innerHTML = `<div class="empty-state"><strong>${escapeAttribute(title)}</strong>${escapeAttribute(text)}</div>`;
     return;
   }
@@ -490,8 +527,10 @@ function renderMissingList() {
   for (const card of cards) {
     const row = document.createElement('article');
     row.className = 'missing-row';
-    const count = counts[card.id];
-    const plannedCount = planned[card.id] || 0;
+    const count = clampCount(counts[card.id]);
+    const deckCount = Math.min(clampCount(deck[card.id]), count);
+    const storedCount = getStorageCount(count, deckCount);
+    const plannedCount = clampCount(planned[card.id]);
     row.innerHTML = `
       ${cardImageMarkup(card, 'missing-thumb')}
       <div class="card-meta">
@@ -499,10 +538,10 @@ function renderMissingList() {
         <div class="card-sub">
           <span class="rarity"></span>
           <span class="card-code"></span>
-          <span>所持 ${count}${plannedCount > 0 ? `<b class="planned-inline">+${plannedCount}</b>` : ''}${isFourCon ? `/${target}` : '枚'}</span>
+          <span>保管 ${storedCount}${isFourCon ? `/${target}` : '枚'}・総 ${count}${deckCount > 0 ? `・<b class="deck-inline">デッキ${deckCount}</b>` : ''}${plannedCount > 0 ? `・<b class="planned-inline">注文+${plannedCount}</b>` : ''}</span>
         </div>
       </div>
-      <div class="need-count">${isFourCon ? `あと ${target - count}` : '未所持'}</div>`;
+      <div class="need-count">${isFourCon ? `あと ${target - storedCount}` : '未保管'}</div>`;
     row.querySelector('.card-name').textContent = card.name;
     row.querySelector('.rarity').textContent = card.rarity;
     row.querySelector('.card-code').textContent = card.code;
@@ -701,7 +740,8 @@ document.addEventListener('click', event => {
 els.checkIncompleteButton.addEventListener('click', () => {
   const category = getCategory();
   const counts = getCounts();
-  const first = category.cards.find(card => counts[card.id] < category.targetCopies);
+  const deck = getDeck();
+  const first = category.cards.find(card => getStorageCount(counts[card.id], deck[card.id]) < category.targetCopies);
   if (!first) {
     showToast(category.mode === 'fourCon' ? '全100種が4コン完成しています' : `${category.label}はコンプリート済みです`);
     return;

@@ -1,4 +1,4 @@
-const APP_CACHE = 'duemusume-4con-v7';
+const APP_CACHE = 'duemusume-4con-v8';
 const IMAGE_CACHE = 'duemusume-card-images-v1';
 const ASSETS = [
   './',
