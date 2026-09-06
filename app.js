@@ -108,15 +108,27 @@ function getPipStates(ownedCount, deckCount, plannedCount, target) {
   const deck = Math.min(clampCount(deckCount), owned);
   const stored = owned - deck;
   const planned = clampCount(plannedCount);
-  const visible = Math.max(target, owned + planned);
-  const states = [];
+  const targetCount = Math.max(1, clampCount(target));
 
-  for (let index = 0; index < visible; index += 1) {
-    if (index < stored) states.push('owned');
-    else if (index < owned) states.push('deck');
-    else if (index < owned + planned) states.push('planned');
-    else states.push('empty');
+  // バー本体は4コン目標分だけ表示する。5枚目以降の所持余剰はバーに増やさない。
+  // ストレージ保管分を左から置き、4枚に足りない分だけデッキ使用分が右端から侵食する。
+  const states = Array(targetCount).fill('empty');
+  const storedVisible = Math.min(stored, targetCount);
+  for (let index = 0; index < storedVisible; index += 1) {
+    states[index] = 'owned';
   }
+
+  const storageShortfall = Math.max(0, targetCount - storedVisible);
+  const deckIntrusion = Math.min(deck, storageShortfall);
+  for (let offset = 0; offset < deckIntrusion; offset += 1) {
+    states[targetCount - 1 - offset] = 'deck';
+  }
+
+  // 注文予定だけは4コンバーの後ろへ青で追加表示する。
+  for (let index = 0; index < planned; index += 1) {
+    states.push('planned');
+  }
+
   return states;
 }
 
@@ -362,8 +374,10 @@ function updateCard(cardId) {
 
   const storedCount = getStorageCount(count, deckCount);
   const complete = storedCount >= target;
+  const totalComplete = count >= target;
   const isDeckMode = inputMode === 'deck';
   row.classList.toggle('complete', complete);
+  row.classList.toggle('total-complete', totalComplete);
   row.classList.toggle('has-planned', plannedCount > 0);
   row.classList.toggle('has-deck', deckCount > 0);
 
@@ -386,9 +400,9 @@ function updateCard(cardId) {
   const minus = row.querySelector('.minus-button');
   minus.disabled = activeDecrementCount === 0;
 
-  // バーは常に「保管 → デッキ使用 → 注文予定」の順。
-  // デッキ使用分は総所持の右端から色が付くので、保管が4枚未満になると
-  // 4コン領域へ右側から侵食して見える。
+  // バー本体は4コン目標分だけ。余剰所持は表示しない。
+  // ストレージ保管分を左から、デッキ使用による不足分だけ右端からオレンジで侵食。
+  // 注文予定は4コンバーの後ろへ青で追加する。
   const pipStates = getPipStates(count, deckCount, plannedCount, target);
   const pips = row.querySelector('.pips');
   if (pips.children.length !== pipStates.length) {

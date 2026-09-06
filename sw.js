@@ -1,5 +1,5 @@
-const APP_CACHE = 'duemusume-4con-v8';
-const IMAGE_CACHE = 'duemusume-card-images-v1';
+const APP_CACHE = 'duemusume-4con-v10';
+const IMAGE_CACHE = 'duemusume-card-images-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -67,7 +67,10 @@ async function cacheOfficialImage(request) {
 
   try {
     const response = await fetch(request);
-    await cache.put(request, response.clone());
+    // 404等を画像キャッシュに固定しない。
+    if (response.ok) {
+      await cache.put(request, response.clone());
+    }
     return response;
   } catch {
     return new Response('', { status: 504, statusText: 'Offline' });

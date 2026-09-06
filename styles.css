@@ -290,7 +290,7 @@ h1 {
   background: #3b353e;
 }
 .pip.owned { background: var(--accent); }
-.card-row.complete .pip.owned { background: var(--good); }
+.card-row.total-complete .pip.owned { background: var(--good); }
 .pip.planned { background: var(--planned); }
 .pip.deck { background: var(--deck) !important; }
 

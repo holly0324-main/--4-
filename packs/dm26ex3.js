@@ -5,7 +5,15 @@ function unique(values) {
 }
 
 function imageCandidates(stems) {
-  return unique(stems.flatMap(stem => [
+  // 公式カード画像は、通常の `dm26ex3-007.jpg` のほか、
+  // ハイパーモード / ツインパクト等で `dm26ex3-006a.jpg` のように
+  // 末尾 a が付くカードがある。番号だけで決め打ちせず両方を試す。
+  const variants = unique(stems.flatMap(stem => {
+    if (/[ab]$/i.test(stem)) return [stem];
+    return [stem, `${stem}a`, `${stem}b`];
+  }));
+
+  return unique(variants.flatMap(stem => [
     `${OFFICIAL_IMAGE}cardimage/${stem}.jpg`,
     `${OFFICIAL_IMAGE}cardthumb/${stem}.jpg`,
   ]));
